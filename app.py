@@ -3,6 +3,7 @@ from flask import Flask, request, jsonify
 from dotenv import load_dotenv
 import google.generativeai as genai
 from mistralai import Mistral
+from functools import wraps
 
 
 # Cargar las variables de entorno del archivo .env
@@ -58,11 +59,34 @@ def post_callback(bot_id: str, room_id: str, uuid: str, response_text: str):
     r.raise_for_status()
     return r
 
+# --- auth para endpoint ---
 
+def require_auth(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        auth_header = request.headers.get('Authorization')
+        expected_token = os.getenv("KEY")
+        
+        if not expected_token:
+            return jsonify({"error": "Token de autenticación no configurado en el servidor."}), 500
+
+        if not auth_header:
+            return jsonify({"error": "Se requiere cabecera Authorization."}), 401
+
+        if not auth_header.startswith("Bearer "):
+            return jsonify({"error": "Formato de Authorization inválido. Use 'Bearer <token>'."}), 401
+
+        token = auth_header.split("Bearer ", 1)[1]
+        if token != expected_token:
+            return jsonify({"error": "Token inválido."}), 401
+
+        return f(*args, **kwargs)
+    return decorated_function
 
 # --- Definición de Endpoints ---
 
 @app.route('/ask-gemini', methods=['POST'])
+@require_auth
 def ask_gemini():
     if not gemini_model:
         return jsonify({"error": "El cliente de Gemini no está configurado."}), 500
@@ -120,6 +144,7 @@ def ask_gemini():
 
 
 @app.route('/ask-mistral', methods=['POST'])
+@require_auth
 def ask_mistral():
     if not mistral_client:
         return jsonify({"error": "El cliente de Mistral no está configurado."}), 500
